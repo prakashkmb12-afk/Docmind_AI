@@ -234,9 +234,9 @@ class VectorStoreService:
     def get_overview_chunks(
         self,
         document_ids: Optional[List[str]] = None,
-        max_chunks: int = 6,
+        max_chunks: int = 8,
     ) -> List[RetrievedChunk]:
-        """Fetch early intro/TOC chunks plus evenly spaced chunks for summary queries."""
+        """Fetch early intro/TOC chunks from each scoped document for summary queries."""
         where_filter = self._build_where_filter(document_ids)
         try:
             raw = self._collection.get(
@@ -253,30 +253,35 @@ class VectorStoreService:
         if not ids:
             return []
 
-        records = sorted(
-            zip(ids, docs, metas),
-            key=lambda item: (
-                str((item[2] or {}).get("document_id", "")),
-                int((item[2] or {}).get("page_number", 0)),
-                int((item[2] or {}).get("chunk_index", 0)),
-            ),
-        )
+        by_doc: Dict[str, List[tuple]] = {}
+        for cid, text, meta in zip(ids, docs, metas):
+            meta = meta or {}
+            doc_id = str(meta.get("document_id", ""))
+            by_doc.setdefault(doc_id, []).append((cid, text, meta))
 
-        # Always include up to first 3 chunks (title/TOC/intro), then sample evenly
-        selected_indices: List[int] = list(range(min(3, len(records))))
-        remaining_slots = max(0, max_chunks - len(selected_indices))
-        if remaining_slots > 0 and len(records) > len(selected_indices):
-            tail_start = len(selected_indices)
-            tail_len = len(records) - tail_start
-            step = max(1, tail_len // remaining_slots)
-            for idx in range(tail_start, len(records), step):
-                if len(selected_indices) >= max_chunks:
-                    break
-                selected_indices.append(idx)
+        for doc_records in by_doc.values():
+            doc_records.sort(
+                key=lambda item: (
+                    int((item[2] or {}).get("page_number", 0)),
+                    int((item[2] or {}).get("chunk_index", 0)),
+                )
+            )
+
+        selected_records: List[tuple] = []
+        per_doc_quota = max(2, max_chunks // max(1, len(by_doc)))
+        for doc_records in by_doc.values():
+            # Take intro/TOC chunks plus a mid-document chunk per PDF
+            chosen = doc_records[: min(per_doc_quota, len(doc_records))]
+            if len(doc_records) > per_doc_quota and len(chosen) < per_doc_quota + 1:
+                mid_idx = len(doc_records) // 2
+                if doc_records[mid_idx] not in chosen:
+                    chosen.append(doc_records[mid_idx])
+            selected_records.extend(chosen)
+
+        selected_records = selected_records[:max_chunks]
 
         results: List[RetrievedChunk] = []
-        for idx in selected_indices:
-            cid, text, meta = records[idx]
+        for cid, text, meta in selected_records:
             meta = meta or {}
             results.append(
                 RetrievedChunk(

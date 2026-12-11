@@ -5,7 +5,14 @@ from __future__ import annotations
 import logging
 from typing import List, Optional
 
-from groq import APIConnectionError, APIError, AuthenticationError, Groq, RateLimitError
+from groq import (
+    APIConnectionError,
+    APIError,
+    AuthenticationError,
+    Groq,
+    NotFoundError,
+    RateLimitError,
+)
 
 from backend.config import FALLBACK_NO_ANSWER, STRICT_SYSTEM_PROMPT
 from backend.models.schemas import ChatMessage
@@ -27,9 +34,9 @@ class GroqLLMService:
     def __init__(
         self,
         api_key: str,
-        model: str = "llama-3.3-70b-versatile",
+        model: str = "openai/gpt-oss-120b",
         temperature: float = 0.1,
-        max_tokens: int = 1024,
+        max_tokens: int = 2048,
         client: Optional[Groq] = None,
     ) -> None:
         self.api_key = (api_key or "").strip()
@@ -119,6 +126,27 @@ class GroqLLMService:
             )
             content = (completion.choices[0].message.content or "").strip()
             return content or FALLBACK_NO_ANSWER
+        except NotFoundError as exc:
+            logger.warning("Configured Groq model '%s' not found: %s", self.model, exc)
+            for fallback_model in ("openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"):
+                if fallback_model == self.model:
+                    continue
+                try:
+                    completion = client.chat.completions.create(
+                        model=fallback_model,
+                        messages=messages,
+                        temperature=self.temperature,
+                        max_tokens=self.max_tokens,
+                    )
+                    logger.info("Fell back to active Groq model '%s'", fallback_model)
+                    self.model = fallback_model
+                    content = (completion.choices[0].message.content or "").strip()
+                    return content or FALLBACK_NO_ANSWER
+                except Exception:
+                    continue
+            raise LLMServiceError(
+                f"Configured Groq model '{self.model}' is unavailable. Update GROQ_MODEL in .env."
+            ) from exc
         except AuthenticationError as exc:
             logger.error("Groq authentication error: %s", exc)
             raise LLMConfigurationError(

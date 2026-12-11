@@ -78,6 +78,12 @@ def split_question_clauses(question: str) -> List[str]:
     return parts or [question.strip()]
 
 
+_GREETING_PATTERN = re.compile(
+    r"^(?:hi|hello|hey|good\s+(?:morning|afternoon|evening)|thanks|thank\s+you|ok|okay|bye)[!.?]*$",
+    re.IGNORECASE,
+)
+
+
 class RelevanceValidator:
     """Validates retrieved chunks to prevent irrelevant or unsupported LLM calls."""
 
@@ -96,8 +102,16 @@ class RelevanceValidator:
         resolved_query: str,
         chunks: List[RetrievedChunk],
         threshold_override: float | None = None,
+        is_overview: bool = False,
     ) -> RelevanceValidationResult:
         """Distinguish supported evidence from irrelevant or insufficient retrievals."""
+        if _GREETING_PATTERN.match((resolved_query or "").strip()):
+            return RelevanceValidationResult(
+                is_relevant=False,
+                reason="non_question_greeting",
+                max_similarity=0.0,
+            )
+
         threshold = (
             threshold_override
             if threshold_override is not None
@@ -117,13 +131,23 @@ class RelevanceValidator:
         quality_chunks = [
             c
             for c in chunks
-            if c.similarity >= threshold and self._has_meaningful_content(c.chunk_text)
+            if (is_overview or c.similarity >= threshold)
+            and self._has_meaningful_content(c.chunk_text)
         ]
 
         if not quality_chunks:
             return RelevanceValidationResult(
                 is_relevant=False,
                 reason="below_similarity_threshold",
+                max_similarity=max_sim,
+            )
+
+        if is_overview:
+            return RelevanceValidationResult(
+                is_relevant=True,
+                reason="document_overview",
+                accepted_chunks=quality_chunks,
+                supported_subtopics=[resolved_query],
                 max_similarity=max_sim,
             )
 

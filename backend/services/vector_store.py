@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -229,6 +230,145 @@ class VectorStoreService:
             )
 
         return results
+
+    def get_overview_chunks(
+        self,
+        document_ids: Optional[List[str]] = None,
+        max_chunks: int = 6,
+    ) -> List[RetrievedChunk]:
+        """Fetch early intro/TOC chunks plus evenly spaced chunks for summary queries."""
+        where_filter = self._build_where_filter(document_ids)
+        try:
+            raw = self._collection.get(
+                where=where_filter,
+                include=["documents", "metadatas"],
+            )
+        except Exception as exc:
+            logger.exception("ChromaDB overview fetch failed")
+            raise VectorStoreError(f"Overview retrieval failed: {exc}") from exc
+
+        ids = raw.get("ids") or []
+        docs = raw.get("documents") or []
+        metas = raw.get("metadatas") or []
+        if not ids:
+            return []
+
+        records = sorted(
+            zip(ids, docs, metas),
+            key=lambda item: (
+                str((item[2] or {}).get("document_id", "")),
+                int((item[2] or {}).get("page_number", 0)),
+                int((item[2] or {}).get("chunk_index", 0)),
+            ),
+        )
+
+        # Always include up to first 3 chunks (title/TOC/intro), then sample evenly
+        selected_indices: List[int] = list(range(min(3, len(records))))
+        remaining_slots = max(0, max_chunks - len(selected_indices))
+        if remaining_slots > 0 and len(records) > len(selected_indices):
+            tail_start = len(selected_indices)
+            tail_len = len(records) - tail_start
+            step = max(1, tail_len // remaining_slots)
+            for idx in range(tail_start, len(records), step):
+                if len(selected_indices) >= max_chunks:
+                    break
+                selected_indices.append(idx)
+
+        results: List[RetrievedChunk] = []
+        for idx in selected_indices:
+            cid, text, meta = records[idx]
+            meta = meta or {}
+            results.append(
+                RetrievedChunk(
+                    chunk_id=str(meta.get("chunk_id") or cid),
+                    document_id=str(meta.get("document_id", "")),
+                    document_name=str(meta.get("document_name", "Unknown.pdf")),
+                    page_number=int(meta.get("page_number", 0)),
+                    chunk_text=str(text or meta.get("chunk_text", "")),
+                    distance=0.25,
+                    similarity=0.75,
+                )
+            )
+        return results
+
+    def lexical_search(
+        self,
+        terms: List[str],
+        document_ids: Optional[List[str]] = None,
+        limit: int = 5,
+    ) -> List[RetrievedChunk]:
+        """Fallback exact/stem term search inside scoped documents for sparse headings/lists."""
+        cleaned_terms = [t.lower() for t in terms if len(t) >= 3]
+        if not cleaned_terms:
+            return []
+
+        where_filter = self._build_where_filter(document_ids)
+        try:
+            raw = self._collection.get(
+                where=where_filter,
+                include=["documents", "metadatas"],
+            )
+        except Exception as exc:
+            logger.exception("ChromaDB lexical search failed")
+            raise VectorStoreError(f"Lexical search failed: {exc}") from exc
+
+        ids = raw.get("ids") or []
+        docs = raw.get("documents") or []
+        metas = raw.get("metadatas") or []
+
+        def _stem(tok: str) -> str:
+            for suf in ("ings", "ing", "tion", "ions", "ies", "ied", "ed", "es", "s"):
+                if len(tok) > len(suf) + 3 and tok.endswith(suf):
+                    return tok[: -len(suf)]
+            return tok
+
+        query_stems = [_stem(t) for t in cleaned_terms]
+        scored: List[tuple[float, RetrievedChunk]] = []
+
+        for cid, text, meta in zip(ids, docs, metas):
+            meta = meta or {}
+            chunk_str = str(text or meta.get("chunk_text", ""))
+            lowered = chunk_str.lower()
+            tokens = re.findall(r"[a-z0-9]{2,}", lowered)
+            if len(tokens) < 8:
+                continue
+            token_set = set(tokens)
+            stem_set = {_stem(t) for t in token_set}
+
+            matched_terms = 0
+            total_hits = 0
+            for term, q_stem in zip(cleaned_terms, query_stems):
+                if term in token_set or q_stem in stem_set:
+                    matched_terms += 1
+                    total_hits += sum(1 for tok in tokens if tok == term or _stem(tok) == q_stem)
+
+            if matched_terms == 0:
+                continue
+
+            coverage = matched_terms / len(cleaned_terms)
+            # Require majority coverage so multi-term out-of-scope queries never false-trigger
+            if len(cleaned_terms) >= 2 and coverage < 0.6:
+                continue
+
+            freq_bonus = min(0.20, 0.05 * total_hits)
+            hybrid_sim = min(0.75, 0.35 + 0.25 * coverage + freq_bonus)
+            scored.append(
+                (
+                    hybrid_sim + 0.01 * total_hits,
+                    RetrievedChunk(
+                        chunk_id=str(meta.get("chunk_id") or cid),
+                        document_id=str(meta.get("document_id", "")),
+                        document_name=str(meta.get("document_name", "Unknown.pdf")),
+                        page_number=int(meta.get("page_number", 0)),
+                        chunk_text=chunk_str,
+                        distance=round(1.0 - hybrid_sim, 4),
+                        similarity=round(hybrid_sim, 4),
+                    ),
+                )
+            )
+
+        scored.sort(key=lambda item: item[0], reverse=True)
+        return [item[1] for item in scored[:limit]]
 
     def delete_document(self, document_id: str) -> tuple[str, int]:
         """Delete a document's vectors from ChromaDB, uploaded file, and registry."""

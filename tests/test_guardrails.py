@@ -6,7 +6,11 @@ from backend.config import FALLBACK_NO_ANSWER
 from backend.services.answer_validator import AnswerValidator
 from backend.services.context_builder import ContextBuilder, sanitize_untrusted_chunk_text
 from backend.services.relevance_validator import RelevanceValidator
-from backend.services.retrieval_service import strip_prompt_injection_framing
+from backend.services.retrieval_service import (
+    clean_search_query,
+    is_overview_query,
+    strip_prompt_injection_framing,
+)
 from backend.services.vector_store import RetrievedChunk
 
 
@@ -115,3 +119,32 @@ def test_answer_validator_blocks_hallucinations_leaks_and_fake_pages():
     )
     assert good_res.grounded is True
     assert FALLBACK_NO_ANSWER in good_res.answer
+
+
+def test_overview_query_greeting_and_meta_phrase_cleaning():
+    assert is_overview_query("Describe the data in the pdf") is True
+    assert is_overview_query("Summarize this document") is True
+    assert is_overview_query("What is Quantum Computing?") is False
+
+    cleaned_q = clean_search_query("List out the project in the pdf").lower()
+    assert "project" in cleaned_q
+    assert "pdf" not in cleaned_q
+
+    validator = RelevanceValidator(similarity_threshold=0.35)
+    greeting_res = validator.validate("Hi", [_sample_chunk("Some ML text", similarity=0.6)])
+    assert greeting_res.is_relevant is False
+    assert greeting_res.reason == "non_question_greeting"
+
+    overview_res = validator.validate(
+        "Describe the data in the pdf",
+        [
+            _sample_chunk(
+                "Chapter 1 introduces Machine Learning, Supervised Learning, and core classification and regression concepts.",
+                page=1,
+                similarity=0.22,
+            )
+        ],
+        is_overview=True,
+    )
+    assert overview_res.is_relevant is True
+    assert overview_res.reason == "document_overview"

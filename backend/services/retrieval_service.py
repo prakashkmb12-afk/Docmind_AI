@@ -10,6 +10,7 @@ import numpy as np
 
 from backend.models.schemas import ChatMessage
 from backend.services.embedding_service import EmbeddingService
+from backend.services.relevance_validator import extract_content_terms
 from backend.services.vector_store import RetrievedChunk, VectorStoreService
 
 logger = logging.getLogger(__name__)
@@ -32,6 +33,34 @@ _FOLLOWUP_PRONOUN_PATTERN = re.compile(
     r"\b(it|its|they|them|their|this|that|these|those|above|same)\b",
     re.IGNORECASE,
 )
+
+_META_PDF_PHRASES = re.compile(
+    r"\b(?:in|from|of|about|inside)\s+(?:the|this)\s+(?:pdf|document|book|file|uploaded\s+pdf)\b"
+    r"|\b(?:list\s+out|list\s+all|tell\s+me\s+about|give\s+me)\b",
+    re.IGNORECASE,
+)
+
+_OVERVIEW_QUERY_PATTERN = re.compile(
+    r"^(?:describe|summarize|summarise|overview|explain|what\s+is)\s+"
+    r"(?:the\s+)?(?:data|content|contents|summary|overview|topics|chapters|document|pdf|file)"
+    r"(?:\s+(?:in|of|inside)\s+(?:the|this)\s+(?:pdf|document|file))?$"
+    r"|^(?:what\s+(?:is|are)\s+(?:this|the)\s+(?:pdf|document|book)\s+about)$"
+    r"|^(?:summarize|summarise|describe)\s+(?:this|the)\s+(?:pdf|document|book|file)$",
+    re.IGNORECASE,
+)
+
+
+def is_overview_query(question: str) -> bool:
+    """Detect whole-document summary/overview queries (e.g., 'Describe the data in the pdf')."""
+    cleaned = strip_prompt_injection_framing(question).strip(" ?.!")
+    return bool(_OVERVIEW_QUERY_PATTERN.match(cleaned))
+
+
+def clean_search_query(question: str) -> str:
+    """Remove boilerplate PDF-reference filler that dilutes dense vector embeddings."""
+    cleaned = _META_PDF_PHRASES.sub(" ", question or "")
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" ,;:-?.!")
+    return cleaned or (question or "").strip()
 
 
 def strip_prompt_injection_framing(question: str) -> str:
@@ -100,13 +129,23 @@ class RetrievalService:
         history: Optional[List[ChatMessage]] = None,
         top_k: Optional[int] = None,
         strategy: Optional[str] = None,
+        similarity_threshold: float = 0.35,
     ) -> tuple[str, List[RetrievedChunk]]:
         """Embed the resolved query and return ranked, deduplicated chunks."""
         k = top_k or self.default_top_k
         active_strategy = (strategy or self.default_strategy or "mmr").lower()
 
         resolved_query = resolve_followup_query(question, history)
-        query_embedding = self.embedding_service.embed_query(resolved_query)
+
+        if is_overview_query(resolved_query):
+            overview_chunks = self.vector_store.get_overview_chunks(
+                document_ids=document_ids,
+                max_chunks=max(k, 6),
+            )
+            return resolved_query, overview_chunks
+
+        search_text = clean_search_query(resolved_query)
+        query_embedding = self.embedding_service.embed_query(search_text)
 
         if active_strategy == "mmr":
             candidate_k = max(k * 3, 12)
@@ -118,16 +157,29 @@ class RetrievalService:
             )
             deduped = self._deduplicate_chunks(candidates)
             selected = self._apply_mmr(query_embedding, deduped, top_k=k)
-            return resolved_query, selected
+        else:
+            candidates = self.vector_store.query(
+                query_embedding=query_embedding,
+                n_results=max(k * 2, k),
+                document_ids=document_ids,
+                include_embeddings=False,
+            )
+            deduped = self._deduplicate_chunks(candidates)
+            selected = deduped[:k]
 
-        candidates = self.vector_store.query(
-            query_embedding=query_embedding,
-            n_results=max(k * 2, k),
-            document_ids=document_ids,
-            include_embeddings=False,
-        )
-        deduped = self._deduplicate_chunks(candidates)
-        return resolved_query, deduped[:k]
+        max_sim = max((c.similarity for c in selected), default=0.0)
+        if max_sim < similarity_threshold:
+            query_terms = extract_content_terms(search_text)
+            lexical_hits = self.vector_store.lexical_search(
+                terms=query_terms,
+                document_ids=document_ids,
+                limit=k,
+            )
+            if lexical_hits:
+                merged = self._deduplicate_chunks(lexical_hits + selected)
+                return resolved_query, merged[:k]
+
+        return resolved_query, selected
 
     @staticmethod
     def _deduplicate_chunks(chunks: List[RetrievedChunk]) -> List[RetrievedChunk]:

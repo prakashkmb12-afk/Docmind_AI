@@ -24,7 +24,7 @@ from backend.services.embedding_service import EmbeddingService, EmbeddingServic
 from backend.services.llm_service import GroqLLMService
 from backend.services.pdf_processor import PDFProcessingError, extract_pdf_pages
 from backend.services.relevance_validator import RelevanceValidator
-from backend.services.retrieval_service import RetrievalService
+from backend.services.retrieval_service import RetrievalService, is_overview_query
 from backend.services.text_chunker import TokenAwareChunker
 from backend.services.vector_store import VectorStoreError, VectorStoreService
 
@@ -217,18 +217,25 @@ class RAGPipeline:
         if active_history is None:
             active_history = self._get_history(session_id)
 
+        active_threshold = (
+            request.similarity_threshold
+            if request.similarity_threshold is not None
+            else self.settings.similarity_threshold
+        )
         resolved_query, retrieved = self.retrieval_service.retrieve(
             question=question,
             document_ids=request.document_ids,
             history=active_history,
             top_k=request.top_k,
             strategy=request.retrieval_strategy,
+            similarity_threshold=active_threshold,
         )
 
         relevance = self.relevance_validator.validate(
             resolved_query=resolved_query,
             chunks=retrieved,
             threshold_override=request.similarity_threshold,
+            is_overview=is_overview_query(resolved_query),
         )
 
         if not relevance.is_relevant:

@@ -75,7 +75,7 @@ Large PDFs (textbooks, engineering specifications, study guides, research papers
 | **Chunking** | LangChain Text Splitters | Sentence-respecting, token-aware overlapping chunks |
 | **Embeddings** | Sentence Transformers (`all-MiniLM-L6-v2`) | Normalized 384-dimensional semantic vectors |
 | **Vector Database** | ChromaDB (`PersistentClient`) | Local persistent cosine vector search & metadata filtering |
-| **LLM Inference** | Groq API (`llama-3.3-70b-versatile`) | Fast, low-temperature grounded answer synthesis |
+| **LLM Inference** | Groq API (`openai/gpt-oss-120b`) | Fast, low-temperature grounded answer synthesis |
 | **Config & HTTP** | `python-dotenv`, `httpx`, `numpy` | Environment management, async/sync HTTP, MMR vector math |
 
 ---
@@ -188,7 +188,7 @@ Vector search always returns the nearest neighbors—even for *"What is Quantum 
    Edit `.env`:
    ```env
    GROQ_API_KEY=gsk_your_actual_groq_api_key_here
-   GROQ_MODEL=llama-3.3-70b-versatile
+   GROQ_MODEL=openai/gpt-oss-120b
    ```
 
 ---

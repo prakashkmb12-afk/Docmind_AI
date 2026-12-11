@@ -90,9 +90,9 @@ class Settings:
     max_context_tokens: int = int(os.getenv("MAX_CONTEXT_TOKENS", "2400"))
 
     groq_api_key: str = os.getenv("GROQ_API_KEY", "")
-    groq_model: str = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
+    groq_model: str = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
     groq_temperature: float = float(os.getenv("GROQ_TEMPERATURE", "0.1"))
-    groq_max_tokens: int = int(os.getenv("GROQ_MAX_TOKENS", "1024"))
+    groq_max_tokens: int = int(os.getenv("GROQ_MAX_TOKENS", "2048"))
 
     backend_host: str = os.getenv("BACKEND_HOST", "127.0.0.1")
     backend_port: int = int(os.getenv("BACKEND_PORT", "8000"))
@@ -118,9 +118,9 @@ def get_settings() -> Settings:
         max_question_length=int(os.getenv("MAX_QUESTION_LENGTH", "1500")),
         max_context_tokens=int(os.getenv("MAX_CONTEXT_TOKENS", "2400")),
         groq_api_key=os.getenv("GROQ_API_KEY", ""),
-        groq_model=os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile"),
+        groq_model=os.getenv("GROQ_MODEL", "openai/gpt-oss-120b"),
         groq_temperature=float(os.getenv("GROQ_TEMPERATURE", "0.1")),
-        groq_max_tokens=int(os.getenv("GROQ_MAX_TOKENS", "1024")),
+        groq_max_tokens=int(os.getenv("GROQ_MAX_TOKENS", "2048")),
         backend_host=os.getenv("BACKEND_HOST", "127.0.0.1"),
         backend_port=int(os.getenv("BACKEND_PORT", "8000")),
         backend_url=os.getenv("BACKEND_URL", "http://127.0.0.1:8000"),

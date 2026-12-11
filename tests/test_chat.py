@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
-from backend.config import EMPTY_QUESTION_MESSAGE, FALLBACK_NO_ANSWER
+from backend.config import EMPTY_QUESTION_MESSAGE, FALLBACK_NO_ANSWER, GREETING_RESPONSE
 from backend.main import create_app
 from backend.services.rag_pipeline import RAGPipeline
 
@@ -166,6 +166,13 @@ def test_full_rag_lifecycle_and_all_fallback_cases(
     assert r_empty.status_code == 200
     assert r_empty.json()["answer"] == EMPTY_QUESTION_MESSAGE
     assert r_empty.json()["llm_called"] is False
+    assert llm_spy.call_count == calls_before_qc
+
+    # 8b. Conversational greeting -> friendly professional response, LLM NOT called!
+    r_greet = client.post("/chat", json={"question": "Hello, how are you?", "session_id": "s1"})
+    assert r_greet.status_code == 200
+    assert r_greet.json()["answer"] == GREETING_RESPONSE
+    assert r_greet.json()["llm_called"] is False
     assert llm_spy.call_count == calls_before_qc
 
     # 9. Partially supported question -> answers supported part + fallback for unsupported part

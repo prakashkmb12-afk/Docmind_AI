@@ -8,7 +8,13 @@ import uuid
 from datetime import datetime, timezone
 from typing import Dict, List, Optional
 
-from backend.config import EMPTY_QUESTION_MESSAGE, FALLBACK_NO_ANSWER, Settings, get_settings
+from backend.config import (
+    EMPTY_QUESTION_MESSAGE,
+    FALLBACK_NO_ANSWER,
+    GREETING_RESPONSE,
+    Settings,
+    get_settings,
+)
 from backend.models.schemas import (
     ChatMessage,
     ChatRequest,
@@ -23,7 +29,7 @@ from backend.services.context_builder import ContextBuilder
 from backend.services.embedding_service import EmbeddingService, EmbeddingServiceError
 from backend.services.llm_service import GroqLLMService
 from backend.services.pdf_processor import PDFProcessingError, extract_pdf_pages
-from backend.services.relevance_validator import RelevanceValidator
+from backend.services.relevance_validator import RelevanceValidator, is_greeting_message
 from backend.services.retrieval_service import RetrievalService, is_overview_query
 from backend.services.text_chunker import TokenAwareChunker
 from backend.services.vector_store import VectorStoreError, VectorStoreService
@@ -191,6 +197,17 @@ class RAGPipeline:
                 grounded=False,
                 llm_called=False,
                 fallback_reason="empty_question",
+                sources=[],
+                passages=[],
+                session_id=session_id,
+            )
+
+        if is_greeting_message(question):
+            return ChatResponse(
+                answer=GREETING_RESPONSE,
+                grounded=False,
+                llm_called=False,
+                fallback_reason="greeting_response",
                 sources=[],
                 passages=[],
                 session_id=session_id,

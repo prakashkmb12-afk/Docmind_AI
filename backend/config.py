@@ -15,6 +15,10 @@ load_dotenv(BASE_DIR / ".env")
 
 FALLBACK_NO_ANSWER = "There is no answer in this PDF based on your question."
 EMPTY_QUESTION_MESSAGE = "Please enter a question."
+GREETING_RESPONSE = (
+    "Hello! I'm here to help you. Ask me any question about your uploaded PDF "
+    "documents, and I will provide an answer grounded in their content with page references."
+)
 
 STRICT_SYSTEM_PROMPT = """You are DocuMind AI, a strict PDF-based question-answering assistant.
 

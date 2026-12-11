@@ -79,9 +79,21 @@ def split_question_clauses(question: str) -> List[str]:
 
 
 _GREETING_PATTERN = re.compile(
-    r"^(?:hi|hello|hey|good\s+(?:morning|afternoon|evening)|thanks|thank\s+you|ok|okay|bye)[!.?]*$",
+    r"^(?:"
+    r"(?:hi|hello|hey|hii+|greetings)(?:\s+(?:there|documind|ai|assistant))?"
+    r"(?:\s*[,!.]?\s*(?:how\s+are\s+you(?:\s+doing)?|how(?:'s|\s+is)\s+it\s+going|what(?:'s|\s+is)\s+up|good\s+(?:morning|afternoon|evening)))?"
+    r"|how\s+are\s+you(?:\s+doing)?"
+    r"|good\s+(?:morning|afternoon|evening|day)"
+    r"|(?:thanks|thank\s+you)(?:\s+(?:so\s+much|very\s+much))?"
+    r"|ok|okay|bye|goodbye"
+    r")[!.?\s]*$",
     re.IGNORECASE,
 )
+
+
+def is_greeting_message(text: str) -> bool:
+    """Return True only when the user input is a pure greeting or pleasantry."""
+    return bool(_GREETING_PATTERN.match((text or "").strip()))
 
 
 class RelevanceValidator:
@@ -105,7 +117,7 @@ class RelevanceValidator:
         is_overview: bool = False,
     ) -> RelevanceValidationResult:
         """Distinguish supported evidence from irrelevant or insufficient retrievals."""
-        if _GREETING_PATTERN.match((resolved_query or "").strip()):
+        if is_greeting_message(resolved_query):
             return RelevanceValidationResult(
                 is_relevant=False,
                 reason="non_question_greeting",

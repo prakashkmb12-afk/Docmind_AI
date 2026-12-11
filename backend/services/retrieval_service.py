@@ -41,8 +41,9 @@ _META_PDF_PHRASES = re.compile(
 )
 
 _OVERVIEW_QUERY_PATTERN = re.compile(
-    r"^(?:describe|summarize|summarise|overview|explain|what\s+is)\s+"
-    r"(?:the\s+)?(?:data|content|contents|summary|overview|topics|chapters|document|pdf|file)"
+    r"^(?:describe|summarize|summarise|overview|explain|what\s+(?:is|are))\s+"
+    r"(?:the\s+)?(?:key\s+)?(?:data|content|contents|summary|overview|topics|chapters|document|pdf|file)"
+    r"(?:\s+(?:covered|discussed|included))?"
     r"(?:\s+(?:in|of|inside)\s+(?:the|this)\s+(?:pdf|document|file))?$"
     r"|^(?:what\s+(?:is|are)\s+(?:this|the)\s+(?:pdf|document|book)\s+about)$"
     r"|^(?:summarize|summarise|describe)\s+(?:this|the)\s+(?:pdf|document|book|file)$",

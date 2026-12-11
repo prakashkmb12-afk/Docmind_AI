@@ -124,6 +124,7 @@ def test_answer_validator_blocks_hallucinations_leaks_and_fake_pages():
 def test_overview_query_greeting_and_meta_phrase_cleaning():
     assert is_overview_query("Describe the data in the pdf") is True
     assert is_overview_query("Summarize this document") is True
+    assert is_overview_query("What are the key topics covered?") is True
     assert is_overview_query("What is Quantum Computing?") is False
 
     cleaned_q = clean_search_query("List out the project in the pdf").lower()
